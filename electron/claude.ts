@@ -23,7 +23,7 @@
 import { app, ipcMain, type BrowserWindow, type WebContents } from 'electron'
 import { query, createSdkMcpServer, deleteSession, type Query, type SDKMessage, type SDKUserMessage, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -105,6 +105,9 @@ export interface TurnResult {
 
 /** How long a chat's Claude Code process stays open after its last reply. */
 const IDLE_MS = 12 * 60_000
+
+/** How long a sign-in may wait for the user in the browser. */
+const LOGIN_MS = 10 * 60_000
 
 export function setupClaude(opts: {
   getWin(): BrowserWindow | null
@@ -597,6 +600,71 @@ export function setupClaude(opts: {
     return { installed: Boolean(info.path), path: info.path, version: info.version, live: lives.size, limits }
   })
 
+  /* ---------------- signing in ---------------- */
+
+  let login: { child: ChildProcess; canceled: boolean } | null = null
+
+  /** Is Claude Code signed in? (its own answer; nothing of the login is read here) */
+  const signedIn = (exe: string) =>
+    new Promise<boolean>((res) =>
+      execFile(exe, ['auth', 'status', '--json'], { cwd: workDir, windowsHide: true, timeout: 20000 }, (_err, out) => {
+        try {
+          res(JSON.parse(String(out)).loggedIn === true)
+        } catch {
+          res(false)
+        }
+      }),
+    )
+
+  const cancelLogin = () => {
+    if (!login) return false
+    login.canceled = true
+    login.child.kill()
+    return true
+  }
+
+  /** Runs Claude Code's own sign-in, which opens the browser. Resolves when it is done. */
+  ipcMain.handle('claude:login', async (): Promise<{ ok: boolean; canceled?: boolean; error?: string }> => {
+    const info = await exeInfo(true)
+    const exe = info.path
+    if (!exe) return { ok: false, error: 'NO_CLAUDE' }
+    cancelLogin()
+    // The input stays an open pipe: Claude Code also waits there for a pasted code, and an end of input could stop it.
+    const child = spawn(exe, ['auth', 'login', '--claudeai'], { cwd: workDir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const mine = { child, canceled: false }
+    login = mine
+    let out = ''
+    const add = (b: Buffer) => (out = (out + b.toString()).slice(-8000))
+    child.stdin?.on('error', () => {})
+    child.stdout?.on('data', add)
+    child.stderr?.on('data', add)
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, LOGIN_MS)
+    const failed = await new Promise<string | null>((res) => {
+      child.on('error', (e) => res(e.message))
+      child.on('close', (code) => res(code === 0 ? null : `exit ${code}`))
+    })
+    clearTimeout(timer)
+    if (login === mine) login = null
+    if (mine.canceled) return { ok: false, canceled: true }
+    if (timedOut) return { ok: false, error: 'The sign-in was not finished in time.' }
+    if (failed) {
+      // Its last line says why; the sign-in link and the code prompt are not reasons.
+      const why = out.split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !/https?:|^Opening browser|^If the browser|^Paste code/i.test(s)).pop()
+      opts.log('claude: sign-in failed', failed)
+      return { ok: false, error: why || 'The sign-in did not finish.' }
+    }
+    if (!(await signedIn(exe))) return { ok: false, error: 'The sign-in did not finish.' }
+    // Open processes still hold the old login; the next message starts a new one.
+    for (const l of [...lives.values()]) if (!l.turn) close(l, 'signed in again')
+    return { ok: true }
+  })
+
+  ipcMain.handle('claude:loginCancel', () => cancelLogin())
+
   /** Plan usage: 5-hour and weekly windows. Uses an open session when there is one. */
   ipcMain.handle('claude:usage', async (_e, fresh?: boolean) => {
     if (!fresh && limits && Date.now() - limitsAt < 60_000 && limits.plan !== undefined) return limits
@@ -659,6 +727,7 @@ export function setupClaude(opts: {
   })
 
   app.on('before-quit', () => {
+    cancelLogin()
     for (const l of [...lives.values()]) close(l, 'app quit')
   })
 

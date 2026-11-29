@@ -846,6 +846,11 @@
   margin-bottom: 10px;
 }
 
+.ag-error:has(.ag-error-acts) { flex-wrap: wrap; overflow-wrap: anywhere; }
+.ag-error-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ag-error-acts .ag-error-text { margin-top: 0; }
+.ag-error-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim, inherit); opacity: 0.85; }
+
 .ag-error-text { color: #e06c75; font-size: 12.5px; margin-top: 6px; }
 
 /* empty state */

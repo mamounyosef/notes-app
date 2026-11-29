@@ -23,6 +23,7 @@ import {
   AssistantOrb, StopI, Plus, History, Dock, Float, X, Brain, Chevron, Eye, Undo, Check, Copy, Retry, Trash, Pencil, File as FileIcon, Bolt, Clock, AudioLines, Mic,
 } from '../Icons'
 import { waitText } from './QueueDeck'
+import { claudeApi, claudeAvailable, isSignedOut, useClaude } from '../../agent/claude'
 import VoiceDock, { HearingBubble, VoiceEmpty } from '../voice/VoiceDock'
 import { useVoiceConversation } from '../../voice/useVoiceConversation'
 import { useVoicePrefs } from '../../voice/voicePrefs'
@@ -937,6 +938,32 @@ const voiceAvailable = voiceApi.available
 /** The last Ctrl+Shift+Space acted on (module wide: the request may come while the panel is still closed). */
 let handledVoiceRequest = 0
 
+/** "Sign in" on a signed-out error: opens Claude's sign-in in the browser, then sends the message again. */
+function SignIn({ chatId }: { chatId: string }) {
+  const signingIn = useClaude((s) => s.signingIn)
+  const failed = useClaude((s) => s.signInError)
+  const signIn = async () => {
+    if (!(await useClaude.getState().signIn())) return
+    useClaude.getState().refreshUsage(true)
+    // Only the chat that asked, and only if it still waits on this error.
+    const a = useAgent.getState()
+    if (a.chat?.id === chatId && !a.busy && isSignedOut(a.error)) a.retry()
+  }
+  if (signingIn)
+    return (
+      <>
+        <span className="ag-error-wait"><Retry size={12} className="spin" /> Finish in your browser</span>
+        <button className="ag-btn sm" onClick={() => claudeApi.loginCancel()}>Cancel</button>
+      </>
+    )
+  return (
+    <>
+      {failed && <span className="ag-error-text">{failed}</span>}
+      <button className="ag-btn sm primary" onClick={signIn} title="Opens Claude's sign-in page in your browser, then sends your message again">Sign in</button>
+    </>
+  )
+}
+
 export default function AgentPanel() {
   const prefs = useAgent((s) => s.prefs)
   const setPrefs = useAgent((s) => s.setPrefs)
@@ -1163,7 +1190,10 @@ export default function AgentPanel() {
                 <div className="ag-error">
                   <span>{error}</span>
                   {!busy && chat?.messages.length ? (
-                    <button className="ag-btn sm" onClick={() => retry()}><Retry size={12} /> Retry</button>
+                    <div className="ag-error-acts">
+                      {claudeAvailable && isSignedOut(error) && <SignIn chatId={chat.id} />}
+                      <button className="ag-btn sm" onClick={() => retry()}><Retry size={12} /> Retry</button>
+                    </div>
                   ) : null}
                 </div>
               )}

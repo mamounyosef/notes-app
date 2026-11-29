@@ -69,6 +69,9 @@ export const claudeApi = {
   stageFile: (sha: string, name: string): Promise<string | null> => desk.claude.stageFile(sha, name),
   status: (fresh?: boolean): Promise<{ installed: boolean; path: string | null; version: string | null; live: number; limits: ClaudeLimits | null }> =>
     desk?.claude ? desk.claude.status(fresh) : Promise.resolve({ installed: false, path: null, version: null, live: 0, limits: null }),
+  login: (): Promise<{ ok: boolean; canceled?: boolean; error?: string }> =>
+    desk?.claude?.login ? desk.claude.login() : Promise.resolve({ ok: false, error: 'Sign in from the Notes app on your computer.' }),
+  loginCancel: (): Promise<boolean> => (desk?.claude?.loginCancel ? desk.claude.loginCancel() : Promise.resolve(false)),
   usage: (fresh?: boolean): Promise<ClaudeLimits | null> => (desk?.claude ? desk.claude.usage(fresh) : Promise.resolve(null)),
   complete: (body: { model?: string; system?: string; prompt: string }): Promise<{ ok: boolean; content?: string; error?: string }> =>
     desk?.claude ? desk.claude.complete(body) : Promise.resolve({ ok: false }),
@@ -93,6 +96,12 @@ interface ClaudeState {
   /** What fills each chat's context window, from Claude Code (by chat id). */
   ctx: Record<string, ClaudeCtx>
   outside: OutsideEdit[]
+  /** A sign-in is open in the browser. */
+  signingIn: boolean
+  /** Why the last sign-in failed. */
+  signInError: string | null
+  /** Signs in through the browser. True when it worked. */
+  signIn(): Promise<boolean>
   refresh(fresh?: boolean): Promise<void>
   refreshUsage(fresh?: boolean): Promise<void>
   dismissOutside(id: string): void
@@ -104,6 +113,22 @@ export const useClaude = create<ClaudeState>((set, get) => ({
   limits: null,
   ctx: {},
   outside: [],
+  signingIn: false,
+  signInError: null,
+  async signIn() {
+    if (get().signingIn) return false
+    set({ signingIn: true, signInError: null })
+    try {
+      const r = await claudeApi.login()
+      if (!r.ok && !r.canceled) set({ signInError: r.error === 'NO_CLAUDE' ? friendlyError(r.error) : r.error || 'The sign-in did not finish.' })
+      return r.ok
+    } catch (e) {
+      set({ signInError: e instanceof Error ? e.message : String(e) })
+      return false
+    } finally {
+      set({ signingIn: false })
+    }
+  },
   async refresh(fresh) {
     const s = await claudeApi.status(fresh)
     set({ installed: s.installed, version: s.version, limits: s.limits || get().limits })
@@ -508,11 +533,15 @@ export async function runClaudeTurn(h: TurnHost): Promise<{ firstAssistantId: st
   return { firstAssistantId: out.first }
 }
 
+/** How a signed-out error starts: the panel offers "Sign in" on it. */
+const SIGNED_OUT = 'Claude Code is not signed in'
+export const isSignedOut = (error?: string | null) => Boolean(error?.startsWith(SIGNED_OUT))
+
 export function friendlyError(e?: string) {
   if (!e) return 'Claude did not answer.'
   if (e === 'NO_CLAUDE') return 'Claude Code is not installed on this computer. Install it from claude.com/code and sign in once, then try again.'
   if (/rate.?limit|usage limit|limit reached|429/i.test(e)) return `Your Claude plan's usage limit is reached for now. ${e}`
-  if (/authenticat|log ?in|oauth|401/i.test(e)) return `Claude Code is not signed in. Open a terminal, run "claude", sign in, then try again. (${e})`
+  if (/authenticat|log ?in|oauth|401/i.test(e)) return `${SIGNED_OUT}, or its login has expired. Sign in to continue, or run "claude auth login" in a terminal. (${e})`
   if (/overloaded|529/i.test(e)) return 'Claude is overloaded right now. Try again in a moment.'
   return e
 }
