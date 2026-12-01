@@ -90,14 +90,26 @@ export function drawTurned(img: HTMLImageElement, e: Pick<ImageEdit, 'rot' | 'fl
   g.translate(canvas.width / 2, canvas.height / 2)
   g.rotate((e.rot * Math.PI) / 180)
   g.scale(e.flipH ? -1 : 1, e.flipV ? -1 : 1)
+  g.imageSmoothingQuality = 'high'
   g.drawImage(img, (-iw * k) / 2, (-ih * k) / 2, iw * k, ih * k)
 }
 
-export async function loadImg(url: string): Promise<HTMLImageElement> {
-  const img = new Image()
-  img.src = url
-  await img.decode()
-  return img
+/** The last few pictures stay decoded: opening the editor, saving and copying use the same one. */
+const decoded = new Map<string, Promise<HTMLImageElement>>()
+
+export function loadImg(url: string): Promise<HTMLImageElement> {
+  let p = decoded.get(url)
+  decoded.delete(url)
+  p ??= (async () => {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return img
+  })()
+  decoded.set(url, p)
+  p.catch(() => decoded.delete(url))
+  if (decoded.size > 4) decoded.delete(decoded.keys().next().value!)
+  return p
 }
 
 /** Bakes an edit into new pixels and returns the attachment that carries them. */

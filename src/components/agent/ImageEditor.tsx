@@ -280,10 +280,6 @@ export function ImageEditor({
   const shown = comparing ? blankEdit(att) : edit
   const turned = img ? turnedSize(img.naturalWidth, img.naturalHeight, shown.rot) : { w: 4, h: 3 }
 
-  useLayoutEffect(() => {
-    if (img && canvas.current) drawTurned(img, shown, canvas.current, 2600)
-  }, [img, shown.rot, shown.flipH, shown.flipV])
-
   /* ---------- layout ---------- */
 
   useLayoutEffect(() => {
@@ -301,6 +297,8 @@ export function ImageEditor({
   const fh = Math.max(40, turned.h * fitK)
 
   const resetView = () => {
+    zoomRef.current = 1
+    panRef.current = { x: 0, y: 0 }
     setZoom(1)
     setPan({ x: 0, y: 0 })
   }
@@ -308,6 +306,22 @@ export function ImageEditor({
   zoomRef.current = zoom
   const panRef = useRef(pan)
   panRef.current = pan
+  /** The view follows the pointer straight away; the rest of the editor catches up once per frame. */
+  const viewRaf = useRef(0)
+  const showView = () => {
+    const el = frame.current
+    if (el) {
+      el.style.transform = `translate(${panRef.current.x}px, ${panRef.current.y}px) scale(${zoomRef.current})`
+      el.style.setProperty('--inv', String(1 / zoomRef.current))
+    }
+    if (!viewRaf.current)
+      viewRaf.current = requestAnimationFrame(() => {
+        viewRaf.current = 0
+        setZoom(zoomRef.current)
+        setPan(panRef.current)
+      })
+  }
+  useEffect(() => () => cancelAnimationFrame(viewRaf.current), [])
   const zoomTo = (next: number, cx?: number, cy?: number) => {
     const z2 = clamp(next, 1, ZMAX)
     const r = stage.current!.getBoundingClientRect()
@@ -318,8 +332,7 @@ export function ImageEditor({
     const np = z2 <= 1 ? { x: 0, y: 0 } : { x: px - (px - p.x) * k, y: py - (py - p.y) * k }
     zoomRef.current = z2
     panRef.current = np
-    setZoom(z2)
-    setPan(np)
+    showView()
   }
 
   useEffect(() => {
@@ -339,6 +352,12 @@ export function ImageEditor({
   // Sharp at the zoom you look at: more pixels when zoomed in (in steps, so a wheel spin is not a repaint per notch).
   const inkLong = Math.min(4096, Math.round(Math.max(fw, fh) * (window.devicePixelRatio || 1) * clamp(Math.ceil(zoom), 1, 3)))
 
+  // The picture itself: no more pixels than the screen shows, so each frame has less to paint.
+  const viewLong = Math.min(2600, inkLong)
+  useLayoutEffect(() => {
+    if (img && canvas.current) drawTurned(img, shown, canvas.current, viewLong)
+  }, [img, shown.rot, shown.flipH, shown.flipV, viewLong])
+
   /** Maps original picture pixels onto a drawing canvas of the turned picture. */
   const inkSetup = (g: CanvasRenderingContext2D, cv: HTMLCanvasElement, e: ImageEdit) => {
     const t = turnedSize(img!.naturalWidth, img!.naturalHeight, e.rot)
@@ -348,23 +367,64 @@ export function ImageEditor({
     orient(g, e, img!.naturalWidth, img!.naturalHeight)
   }
 
-  const paintInk = () => {
+  /** Where the mark being drawn changed, on the drawing canvas: only that part is painted again. */
+  const liveBox = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const livePts = useRef(0)
+  const changedBox = (m: Mark, cv: HTMLCanvasElement) => {
+    const iw = img!.naturalWidth
+    const ih = img!.naturalHeight
+    const pts: [number, number][] = []
+    if ('p' in m) {
+      // The last points shown may still bend: start a little before them.
+      const n = m.p.length / 3
+      for (let k = Math.max(0, livePts.current - 3); k < n; k++) pts.push([m.p[k * 3], m.p[k * 3 + 1]])
+      livePts.current = n
+    } else if ('a' in m) pts.push(m.a, m.b)
+    const t = turnedSize(iw, ih, editRef.current.rot)
+    const pad = ('w' in m ? m.w : 0) * Math.max(iw, ih) * (cv.width / t.w) * (m.t === 'arrow' ? 5 : 1.6) + (m.t === 'arrow' ? Math.max(cv.width, cv.height) * 0.02 : 0) + 6
+    const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    for (const [x, y] of pts) {
+      const q = fromOrig(editRef.current, iw, ih, x, y)
+      b.x0 = Math.min(b.x0, q.u * cv.width - pad)
+      b.y0 = Math.min(b.y0, q.v * cv.height - pad)
+      b.x1 = Math.max(b.x1, q.u * cv.width + pad)
+      b.y1 = Math.max(b.y1, q.v * cv.height + pad)
+    }
+    const old = 'p' in m ? null : liveBox.current
+    liveBox.current = b
+    if (old) return { x0: Math.min(old.x0, b.x0), y0: Math.min(old.y0, b.y0), x1: Math.max(old.x1, b.x1), y1: Math.max(old.y1, b.y1) }
+    return b
+  }
+
+  const paintInk = (part = false) => {
     const cv = ink.current
     const base = inkBase.current
     if (!cv || !base || !img) return
     const g = cv.getContext('2d')!
     g.setTransform(1, 0, 0, 1, 0, 0)
-    g.clearRect(0, 0, cv.width, cv.height)
-    g.drawImage(base, 0, 0)
     const m = liveMark.current
+    const b = part && m ? changedBox(m, cv) : null
+    const x = b ? Math.max(0, Math.floor(b.x0)) : 0
+    const y = b ? Math.max(0, Math.floor(b.y0)) : 0
+    const w = (b ? Math.min(cv.width, Math.ceil(b.x1)) : cv.width) - x
+    const h = (b ? Math.min(cv.height, Math.ceil(b.y1)) : cv.height) - y
+    if (w <= 0 || h <= 0) return
+    g.save()
+    g.beginPath()
+    g.rect(x, y, w, h)
+    g.clip()
+    g.clearRect(x, y, w, h)
+    g.drawImage(base, x, y, w, h, x, y, w, h)
     if (m) {
       inkSetup(g, cv, editRef.current)
       drawMarks(g, [m], img.naturalWidth, img.naturalHeight)
     }
+    g.restore()
   }
   const inkRaf = useRef(0)
+  const baseHas = useRef<{ img: HTMLImageElement; key: string; marks: Mark[] } | null>(null)
   const paintSoon = () => {
-    if (!inkRaf.current) inkRaf.current = requestAnimationFrame(() => ((inkRaf.current = 0), paintInk()))
+    if (!inkRaf.current) inkRaf.current = requestAnimationFrame(() => ((inkRaf.current = 0), paintInk(true)))
   }
 
   useLayoutEffect(() => {
@@ -379,13 +439,27 @@ export function ImageEditor({
       cv.height = H
     }
     const base = (inkBase.current ??= document.createElement('canvas'))
-    base.width = W
-    base.height = H
-    if (edit.marks?.length) {
-      const g = base.getContext('2d')!
-      inkSetup(g, base, edit)
-      drawMarks(g, edit.marks, img.naturalWidth, img.naturalHeight)
+    const marks = edit.marks || []
+    const key = `${W}x${H} ${edit.rot} ${edit.flipH} ${edit.flipV}`
+    const had = baseHas.current
+    const g = base.getContext('2d')!
+    // One more mark on the same drawing: add just that one.
+    const adds = had && had.img === img && had.key === key && had.marks.length <= marks.length && had.marks.every((m, k) => m === marks[k])
+    if (!adds) {
+      if (base.width !== W || base.height !== H) {
+        base.width = W
+        base.height = H
+      } else {
+        g.setTransform(1, 0, 0, 1, 0, 0)
+        g.clearRect(0, 0, W, H)
+      }
     }
+    const fresh = adds ? marks.slice(had!.marks.length) : marks
+    if (fresh.length) {
+      inkSetup(g, base, edit)
+      drawMarks(g, fresh, img.naturalWidth, img.naturalHeight)
+    }
+    baseHas.current = { img, key, marks }
     paintInk()
   }, [img, edit.marks, edit.rot, edit.flipH, edit.flipV, inkLong])
 
@@ -408,15 +482,11 @@ export function ImageEditor({
   }
 
   const startPan = (e: React.PointerEvent) => {
-    const s = { x: e.clientX, y: e.clientY, p: pan }
+    const s = { x: e.clientX, y: e.clientY, p: panRef.current }
     setAction('pan')
-    // One pan step per frame.
-    let f = 0
-    let last = { x: 0, y: 0 }
     const move = (ev: PointerEvent) => {
-      last = { x: s.p.x + ev.clientX - s.x, y: s.p.y + ev.clientY - s.y }
-      panRef.current = last
-      if (!f) f = requestAnimationFrame(() => ((f = 0), setPan(last)))
+      panRef.current = { x: s.p.x + ev.clientX - s.x, y: s.p.y + ev.clientY - s.y }
+      showView()
     }
     const up = () => {
       setAction(null)
@@ -581,6 +651,8 @@ export function ImageEditor({
       ? { t: tool, c, w, p: [...at(s0.x, s0.y), Math.round(pr * 100) / 100] }
       : { t: tool, c, w, a: at(s0.x, s0.y), b: at(s0.x, s0.y), ...(prefs.fill && (tool === 'rect' || tool === 'ellipse') ? { fill: true } : {}) }
     liveMark.current = mark
+    liveBox.current = null
+    livePts.current = 0
     setAction('ink')
     paintSoon()
 

@@ -14,6 +14,7 @@
  * Everything is themed from the app's colors and works offline.
  */
 import JSON5 from 'json5'
+import katex from 'katex'
 import { kmapExpressionTex, renderKmap } from './kmap'
 
 export type WidgetKind = 'html' | 'mermaid' | 'wavedrom' | 'chart' | 'kmap' | 'graphviz' | 'tikz'
@@ -774,7 +775,7 @@ export async function buildWidgetDoc(kind: WidgetKind, src: string, t: WidgetThe
   } else if (kind === 'kmap') {
     try {
       const tex = kmapExpressionTex(src)
-      body = `<div class="w-diagram">${renderKmap(src, { text: t.text, dim: t.dim, line: t.line, font: t.font, palette: t.palette })}</div>` + (tex ? `<div class="w-kmap-expr">$${tex}$</div>` : '')
+      body = `<div class="w-diagram">${renderKmap(src, { text: t.text, dim: t.dim, line: t.line, font: t.font, palette: t.palette })}</div>` + (tex ? `<div class="w-kmap-expr">${katex.renderToString(tex, { output: 'mathml', throwOnError: false })}</div>` : '')
     } catch (e) {
       body = errorBox('K-map', String((e as Error).message || e))
     }
@@ -799,7 +800,7 @@ export async function buildWidgetDoc(kind: WidgetKind, src: string, t: WidgetThe
 
   const full = kind === 'html' && looksLikeHtmlDocument(body)
   const needChart = kind === 'chart' || /\bnew\s+Chart\s*\(|\bChart\./.test(body)
-  const needMath = MATH_RE.test(kind === 'html' || kind === 'kmap' ? body.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '') : '')
+  const needMath = MATH_RE.test(kind === 'html' ? body.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '') : '')
   const needWires = kind === 'html' && /\bconnect\s*\(/.test(body)
   const libs = [needChart ? inlineScript(await loadChart()) : '', needMath ? inlineScript(await loadKatex()) : '', needWires ? inlineScript(WIRES) : ''].join('')
   const theme = { dark: t.dark, bg: t.bg, text: t.text, dim: t.dim, line: t.line, accent: t.accent, palette: t.palette, font: t.font }

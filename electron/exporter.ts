@@ -6,26 +6,33 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import path from 'node:path'
 import fsp from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
 export interface PaperOptions {
   pageSize: 'A4' | 'Letter' | 'Legal' | 'A3' | 'A5'
   landscape: boolean
-  /** Inches on every side. */
-  margin: number
-  /** Page numbers at the bottom of every sheet. */
-  pageNumbers: boolean
-  /** Shown at the top of every sheet, if any. */
-  header?: string
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+interface PrintHow {
+  printer?: string
+  copies?: number
+  duplex?: 'simplex' | 'longEdge' | 'shortEdge'
+  color?: boolean
+  perPage?: number
+}
 
-/** Loads the document in a hidden window and waits until its diagrams and pictures are drawn. */
+/**
+ * Loads the document in a hidden window. It is finished sheets of plain
+ * content, so it runs no scripts and there is nothing to wait for but its
+ * pictures and fonts.
+ */
 async function loadDoc(html: string) {
   const file = path.join(app.getPath('temp'), `notes-export-${process.pid}-${Date.now()}.html`)
   await fsp.writeFile(file, html, 'utf8')
   const w = new BrowserWindow({
     show: false,
+    // Never seen: no need to paint it.
+    paintWhenInitiallyHidden: false,
     width: 1100,
     height: 1400,
     webPreferences: {
@@ -42,37 +49,15 @@ async function loadDoc(html: string) {
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   try {
     await w.loadFile(file)
-    const until = Date.now() + 15000
-    while (Date.now() < until) {
-      const ready = await w.webContents.executeJavaScript('window.__exportReady === true').catch(() => false)
-      if (ready) break
-      await new Promise((r) => setTimeout(r, 120))
-    }
-    await w.webContents.executeJavaScript('document.fonts ? document.fonts.ready.then(() => true) : true').catch(() => true)
+    // Loaded means its pictures are there. Fonts are asked for by name: nothing is painted, so none would load by themselves.
+    await w.webContents.executeJavaScript('Promise.race([Promise.all([].map.call(Array.from(document.fonts),function(f){return f.load().catch(function(){})})).then(function(){return document.fonts.ready}).then(function(){return true}),new Promise(function(r){setTimeout(r,8000)})])').catch(() => true)
   } finally {
     fsp.unlink(file).catch(() => {})
   }
   return w
 }
 
-function pdfOptions(p: PaperOptions): Electron.PrintToPDFOptions {
-  const footer = p.pageNumbers
-    ? `<div style="width:100%;font-size:8px;font-family:Segoe UI,sans-serif;color:#888;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>`
-    : '<div></div>'
-  const header = p.header
-    ? `<div style="width:100%;font-size:8px;font-family:Segoe UI,sans-serif;color:#999;padding:0 ${p.margin}in;text-align:right">${esc(p.header)}</div>`
-    : '<div></div>'
-  return {
-    pageSize: p.pageSize,
-    landscape: p.landscape,
-    printBackground: true,
-    displayHeaderFooter: p.pageNumbers || Boolean(p.header),
-    headerTemplate: header,
-    footerTemplate: footer,
-    margins: { top: p.margin, bottom: p.margin, left: p.margin, right: p.margin },
-    generateDocumentOutline: true,
-  }
-}
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif', woff2: 'font/woff2' }
 
 export function setupExporter(getWin: () => BrowserWindow | null, getVault: () => string) {
   ipcMain.handle('export:saveDialog', async (_e, name: string, ext: string, label: string) => {
@@ -93,7 +78,15 @@ export function setupExporter(getWin: () => BrowserWindow | null, getVault: () =
   ipcMain.handle('export:pdf', async (_e, html: string, paper: PaperOptions, out: string) => {
     const w = await loadDoc(html)
     try {
-      const data = await w.webContents.printToPDF(pdfOptions(paper))
+      // The sheets carry their own margins, headers and numbers.
+      const data = await w.webContents.printToPDF({
+        pageSize: paper.pageSize,
+        landscape: paper.landscape,
+        preferCSSPageSize: true,
+        printBackground: true,
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+        generateDocumentOutline: true,
+      })
       await fsp.mkdir(path.dirname(out), { recursive: true })
       await fsp.writeFile(out, data)
       return { ok: true, bytes: data.length }
@@ -104,19 +97,22 @@ export function setupExporter(getWin: () => BrowserWindow | null, getVault: () =
     }
   })
 
-  /** The printer dialog for the document. */
-  ipcMain.handle('export:print', async (_e, html: string, paper: PaperOptions) => {
+  /** Prints the document: straight to a printer, or through the system's dialog. */
+  ipcMain.handle('export:print', async (_e, html: string, paper: PaperOptions, how: PrintHow = {}) => {
     const w = await loadDoc(html)
     return new Promise<{ ok: boolean; error?: string }>((resolve) => {
       w.webContents.print(
         {
-          silent: false,
+          silent: Boolean(how.printer),
+          ...(how.printer ? { deviceName: how.printer } : {}),
+          copies: Math.max(1, Math.min(99, Math.round(how.copies || 1))),
+          ...(how.duplex ? { duplexMode: how.duplex } : {}),
+          color: how.color !== false,
+          ...(how.perPage && how.perPage > 1 ? { pagesPerSheet: how.perPage } : {}),
           printBackground: true,
           landscape: paper.landscape,
           pageSize: paper.pageSize,
-          margins: { marginType: 'custom', top: paper.margin * 72, bottom: paper.margin * 72, left: paper.margin * 72, right: paper.margin * 72 },
-          header: paper.header || undefined,
-          footer: undefined,
+          margins: { marginType: 'none' },
         },
         (ok, reason) => {
           w.destroy()
@@ -125,6 +121,35 @@ export function setupExporter(getWin: () => BrowserWindow | null, getVault: () =
         },
       )
     })
+  })
+
+  ipcMain.handle('export:printers', async () => {
+    const list = (await getWin()?.webContents.getPrintersAsync()) || []
+    return list.map((p) => ({ name: p.name, label: p.displayName || p.name, isDefault: Boolean((p as any).isDefault) }))
+  })
+
+  /** Pictures of the notes folder and the app's own fonts as data links. Anything else is left out. */
+  ipcMain.handle('export:inline', async (_e, urls: string[]) => {
+    const out: Record<string, string> = {}
+    const appDir = path.resolve(app.getAppPath())
+    await Promise.all(
+      (Array.isArray(urls) ? urls : []).map(async (u) => {
+        try {
+          let file = ''
+          if (/^asset:\/\/local\//i.test(u)) file = path.join(getVault(), 'assets', path.basename(decodeURIComponent(new URL(u).pathname)))
+          else if (/^file:/i.test(u)) {
+            file = path.resolve(fileURLToPath(u))
+            if (!file.startsWith(appDir + path.sep) || !/\.woff2$/i.test(file)) return
+          }
+          const mime = MIME[path.extname(file).slice(1).toLowerCase()]
+          if (!file || !mime) return
+          out[u] = `data:${mime};base64,${(await fsp.readFile(file)).toString('base64')}`
+        } catch {
+          /* stays a link */
+        }
+      }),
+    )
+    return out
   })
 
   ipcMain.handle('export:writeText', async (_e, out: string, content: string) => {
