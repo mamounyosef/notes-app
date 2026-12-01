@@ -325,9 +325,12 @@ ${o.dividers ? '.pr:not(.cont)~.pr:not(.cont){border-top:1px solid var(--line);p
 .pcol.boxed{border:1.2px solid ${light ? '#cfd3da' : 'var(--line)'};border-radius:10px;padding:11px 14px 12px}
 ${
   o.cells === 'line'
-    ? `.pcol+.pcol::before{content:'';position:absolute;left:${-GAP / 2 - 1}px;top:2px;bottom:2px;width:2px;border-radius:2px;background:${light ? '#c3c8d2' : 'var(--line)'}}`
+    ? `.pcol+.pcol::before{content:'';position:absolute;left:${-GAP / 2 - 1}px;top:2px;bottom:2px;width:2px;border-radius:2px;background:${light ? '#c3c8d2' : 'var(--line)'}}
+.pr.more>.pcol+.pcol::before{bottom:0}.pr.cont>.pcol+.pcol::before{top:0}`
     : ''
 }
+.pcol.more:has(>.pc.boxed.more){display:flex;flex-direction:column}
+.pcol.more>.pc.boxed.more{flex:1 0 auto}
 .pc{position:relative;min-width:0}
 .pt{font-family:var(--font-heading,'Segoe UI Semibold',sans-serif);font-size:${s.titleSize}px;color:${titleColor};font-weight:600;margin:0 0 4px;line-height:1.3}
 .pc.inked>.pt,.stage .pt{margin-bottom:12px}
@@ -343,6 +346,11 @@ ${
 .cont{margin-top:0 !important}
 .ProseMirror>.cont:first-child,.cont>:first-child{margin-top:0}
 li.cont{list-style-type:none}
+/* A frame that goes on over the next sheet is open at the cut. */
+.pcol.boxed.more,.pc.boxed.more,.ProseMirror pre.more,.ProseMirror blockquote.more{border-bottom-style:none;border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:0}
+.pcol.boxed.cont,.pc.boxed.cont,.ProseMirror pre.cont,.ProseMirror blockquote.cont{border-top-style:none;border-top-left-radius:0;border-top-right-radius:0}
+.pcol.boxed.cont,.pc.boxed.cont{padding-top:4px}
+.pcol.void{border-color:transparent;background:none}
 .stage{position:absolute;left:0;top:0}
 .stage>.pgink{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3}
 .win{position:absolute;left:0;overflow:hidden}

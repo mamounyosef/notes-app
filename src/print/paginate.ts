@@ -27,11 +27,12 @@ function kindOf(el: HTMLElement): Kind {
   return 'text'
 }
 
-/** An empty copy of a block, for what carries on over the page. */
+/** An empty copy of a block, for what carries on over the page: frames stay open at the cut. */
 function carry(el: HTMLElement): HTMLElement {
   const c = el.cloneNode(false) as HTMLElement
   c.removeAttribute('id')
   c.classList.add('cont')
+  el.classList.add('more')
   return c
 }
 
@@ -184,8 +185,15 @@ function splitSide(el: HTMLElement, lim: number, force: boolean, full: number): 
     const p = parts.get(k)
     if (p && p !== 'done') tail.append(p)
     else {
+      // Ended here, or all of it goes on: nothing is cut, so nothing stays open.
+      const fresh = !k.classList.contains('cont')
       const c = carry(k)
-      if (p === null) c.append(...Array.from(k.childNodes))
+      k.classList.remove('more')
+      if (p === null) {
+        c.append(...Array.from(k.childNodes))
+        if (fresh) c.classList.remove('cont')
+        k.classList.add('void')
+      }
       tail.append(c)
     }
   }
@@ -339,6 +347,11 @@ function charAt(t: Text, y: number): number {
 function splitText(el: HTMLElement, lim: number, force: boolean): Split {
   const lines = linesOf(el)
   const n = lines.length
+  // An empty line that falls over the end of the sheet is not needed on paper.
+  if (!n && el.tagName === 'P') {
+    el.style.display = 'none'
+    return 'done'
+  }
   let L = lines.findIndex((l) => l.bottom > lim)
   if (L < 0) return 'done'
   if (!force) {
@@ -424,6 +437,9 @@ export class Flow {
       const tail: Split = !alone && lim - r.top < 44 ? null : split(el, lim, alone, this.full)
       if (tail === 'done') return
       if (tail) {
+        // What goes on reaches the end of the sheet, so its frame visibly runs over.
+        if (el.matches('.pr')) el.style.minHeight = `${Math.max(0, Math.floor((lim - 1 - rectOf(el).top) / ((el as any).currentCSSZoom || 1)))}px`
+        tail.style.minHeight = ''
         this.open()
         this.body!.append(tail)
         el = tail

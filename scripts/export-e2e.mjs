@@ -277,6 +277,9 @@ try {
   check((await bar())[0] === 'none' && (await n.ev(`__printEngine.doc.querySelectorAll('.pcol.boxed').length`)) > 5, 'boxes instead')
   const overBox = await n.ev(`(() => { const out = []; __printEngine.sheetEls.forEach((s, i) => { const b = s.querySelector('.sb').getBoundingClientRect(); s.querySelectorAll('.pcol').forEach((x) => { const r = x.getBoundingClientRect(); if (r.bottom > b.bottom + 6 && !x.querySelector('.slice')) out.push([i + 1, Math.round(r.bottom - b.bottom)]) }) }); return out })()`)
   check(!overBox.length, 'boxes stay on their sheets', overBox)
+  // A box that goes on over the next sheet is open at the cut, and reaches it.
+  const open = await n.ev(`(() => { const d = __printEngine.doc; const W = d.defaultView; let cut = 0; const bad = []; __printEngine.sheetEls.forEach((s, i, all) => { const end = s.querySelector('.sb').getBoundingClientRect(); s.querySelectorAll('.pcol.boxed').forEach((c) => { const q = W.getComputedStyle(c); const more = c.classList.contains('more'), cont = c.classList.contains('cont'), gone = c.classList.contains('void'); if (more) { cut++; const gap = end.bottom - c.getBoundingClientRect().bottom; if (gap > 6 || gap < -3) bad.push(['reach', i + 1, gap]); if (!all[i + 1] || !all[i + 1].querySelector('.pcol.boxed.cont')) bad.push(['goes on', i + 1]) } if (!gone && (q.borderBottomStyle === 'none') !== more) bad.push(['bottom', i + 1]); if ((q.borderTopStyle === 'none') !== cont) bad.push(['top', i + 1]); if (cont && i && !all[i - 1].querySelector('.pcol.boxed.more')) bad.push(['came from', i + 1]) }) }); return { cut, bad } })()`)
+  check(open.cut > 0 && !open.bad.length, 'a box cut by the end of a sheet stays open there', open)
   await n.ev(`[...document.querySelectorAll('.ex-pill button')].find(b => b.textContent === 'Width').click()`)
   await n.ev(`__printEngine.frame.contentWindow.scrollTo(0, 1330)`)
   await sleep(400)
