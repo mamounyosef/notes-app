@@ -6,7 +6,7 @@ import type { Cell } from '../types'
 import { currentTheme, fromBase64, kindOf, mix, toHex, type WidgetTheme } from '../widgets/widget'
 import { stripMathDelimiters } from '../editor/math'
 import { figure, hash, imageSize } from './figures'
-import { esc, lum, paperPx, polylines, strokesSvg, type ExportOptions } from './options'
+import { GAP, esc, lum, paperPx, polylines, strokesSvg, type ExportOptions } from './options'
 
 const LIGHT_PALETTE = ['#3b6fe0', '#c94f5a', '#b07d10', '#3f8f2f', '#2a7fc4', '#9147bb', '#20909e', '#c0692a']
 
@@ -318,10 +318,16 @@ body{text-rendering:geometricPrecision;-webkit-print-color-adjust:exact;print-co
 .phead h1{font-family:var(--font-heading,'Segoe UI Semibold',sans-serif);font-size:${s.pageTitleSize}px;line-height:1.2;margin:0;font-weight:600}
 .phead .info{color:var(--text-faint);font-size:12px;margin-top:4px}
 .phead.more{margin-top:30px;padding-top:22px;border-top:1px solid var(--line)}
-.pr{display:flex;gap:18px;align-items:flex-start;margin:0 0 16px}
+.pr{display:flex;gap:${GAP}px;align-items:stretch;margin:0 0 16px}
 .pr:last-child{margin-bottom:0}
 ${o.dividers ? '.pr:not(.cont)~.pr:not(.cont){border-top:1px solid var(--line);padding-top:14px}' : ''}
-.pcol{min-width:0;flex:none}
+.pcol{position:relative;min-width:0;flex:none}
+.pcol.boxed{border:1.2px solid ${light ? '#cfd3da' : 'var(--line)'};border-radius:10px;padding:11px 14px 12px}
+${
+  o.cells === 'line'
+    ? `.pcol+.pcol::before{content:'';position:absolute;left:${-GAP / 2 - 1}px;top:2px;bottom:2px;width:2px;border-radius:2px;background:${light ? '#c3c8d2' : 'var(--line)'}}`
+    : ''
+}
 .pc{position:relative;min-width:0}
 .pt{font-family:var(--font-heading,'Segoe UI Semibold',sans-serif);font-size:${s.titleSize}px;color:${titleColor};font-weight:600;margin:0 0 4px;line-height:1.3}
 .pc.inked>.pt,.stage .pt{margin-bottom:12px}

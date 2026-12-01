@@ -23,7 +23,7 @@ export interface Figure {
 }
 
 /** Bump when the drawing steps change, so old pictures on disk are dropped. */
-const VERSION = 7
+const VERSION = 8
 const AT_ONCE = 6
 
 /* ------------------------------------------------------------------ the store on disk */
@@ -268,7 +268,7 @@ async function draw(kind: WidgetKind, src: string, theme: WidgetTheme, room: num
     // Pages with scripts of their own may still be setting themselves up.
     if (kind === 'html' && /<script/i.test(src) && /setTimeout|setInterval|requestAnimationFrame|fetch\s*\(|addEventListener|onload|Promise|async/.test(src)) await new Promise((r) => setTimeout(r, 180))
     // Settle on the content's own size: wide enough, no wider, and all of its height.
-    for (let pass = 0; pass < 4 && size; pass++) {
+    for (let pass = 0; pass < 5 && size; pass++) {
       const s: { w: number; h: number; cw: number; vw: number } = size
       let nw = w
       if (s.w > s.vw + 2) nw = Math.min(MAX_W, Math.ceil(s.w))
@@ -280,9 +280,14 @@ async function draw(kind: WidgetKind, src: string, theme: WidgetTheme, room: num
       f.style.width = `${w}px`
       f.style.height = `${h}px`
       await frame2()
-      const at: number = sizeAt
-      f.contentWindow?.postMessage({ __measure: true }, '*')
-      await until(() => sizeAt > at, 700)
+      // Only a measure taken at the new size counts: the frame may still be catching up.
+      for (let k = 0; k < 12; k++) {
+        const at: number = sizeAt
+        f.contentWindow?.postMessage({ __measure: true }, '*')
+        await until(() => sizeAt > at, 400)
+        if (size && Math.abs((size as { vw: number }).vw - w) <= 2) break
+        await frame2()
+      }
     }
     await frame2()
     f.contentWindow?.postMessage({ __snap: true }, '*')

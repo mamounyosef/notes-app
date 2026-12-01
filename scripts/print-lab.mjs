@@ -1,6 +1,6 @@
 // Runs the print engine on a COPY of real notes: times it, saves the PDF and
 // screenshots of the dialog. The notes folder itself is only read.
-// Build first. Usage: node scripts/print-lab.mjs "Embedded Systems" [--vault C:\Notes] [--layout canvas] [--out DIR]
+// Build first. Usage: node scripts/print-lab.mjs "Embedded Systems" [--vault C:\Notes] [--layout canvas] [--cells box] [--out DIR]
 // Open the PDF's pages as pictures with: pdftoppm -r 60 -png out.pdf page
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ for (const f of ['workspace.json', 'settings.json', 'pages', 'assets']) fs.cpSyn
 
 const n = await startNotes({ dir: T, vault: VAULT, port: 9352 })
 try {
-  await n.ev(`localStorage.setItem('notes:export-options', JSON.stringify({ layout: ${JSON.stringify(layout)} }))`)
+  await n.ev(`localStorage.setItem('notes:export-options', JSON.stringify({ layout: ${JSON.stringify(layout)}, cells: ${JSON.stringify(opt('cells', 'line'))} }))`)
   const ids = await n.ev(`(async () => {
     const X = await __notesDebug.exportDoc()
     const find = (ns) => { for (const x of ns) { if (x.title === ${JSON.stringify(name)}) return x; const r = find(x.children); if (r) return r } return null }

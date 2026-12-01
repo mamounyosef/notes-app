@@ -28,7 +28,7 @@ import { PrintEngine, type Progress } from '../print/engine'
 import { EDIT_CSS, PreviewEditor } from '../print/edit'
 import { emptyPlan, isEmptyPlan, loadPlan, savePlan, type PagePlan } from '../print/plan'
 import { storage } from '../lib/storage'
-import { ChipIcon, Chips, LayoutCards, PaperPick, Presets, PrinterI, Seg, Slide, ThemePick } from './ExportControls'
+import { CellPick, ChipIcon, Chips, LayoutCards, PaperPick, Presets, PrinterI, Seg, Slide, ThemePick } from './ExportControls'
 import { X, Download, File as FileIcon, Copy, Check, Undo, Redo, ZoomIn, ZoomOut, Grip, Eye, Chevron, CodeI } from './Icons'
 
 /** "1-3, 5, 8-" as sheet numbers; null when empty or not a list. */
@@ -617,6 +617,13 @@ export default function ExportModal() {
               )}
             </section>
 
+            {o.layout === 'document' && (
+              <section>
+                <h3>Between cells</h3>
+                <CellPick value={o.cells} onChange={(cells) => set({ cells })} />
+              </section>
+            )}
+
             <section>
               <h3>Size</h3>
               <Presets o={o} onPick={(p) => setO((cur) => ({ ...cur, scale: p.scale, figureScale: p.figureScale, paper: { ...cur.paper, margin: p.margin } }))} />
@@ -649,7 +656,7 @@ export default function ExportModal() {
                   { id: 'ink', label: 'Ink', on: o.ink, icon: ChipIcon.ink, hint: 'Ink and drawings', set: (ink) => set({ ink }) },
                   { id: 'numbers', label: 'Page numbers', on: o.paper.pageNumbers, icon: ChipIcon.number, set: (pageNumbers) => setPaper({ pageNumbers }) },
                   { id: 'running', label: 'Title on every sheet', on: o.runningTitle, icon: ChipIcon.running, set: (runningTitle) => set({ runningTitle }) },
-                  o.layout === 'document' && { id: 'lines', label: 'Lines between cells', on: o.dividers, icon: ChipIcon.line, set: (dividers) => set({ dividers }) },
+                  o.layout === 'document' && { id: 'lines', label: 'Lines under cells', on: o.dividers, icon: ChipIcon.line, hint: 'A thin line between cells on top of each other', set: (dividers) => set({ dividers }) },
                   o.layout === 'document' && { id: 'keep', label: 'Short cells whole', on: o.keepCells, icon: ChipIcon.keep, hint: 'A short cell moves to the next sheet instead of being split over two', set: (keepCells) => set({ keepCells }) },
                   multi && { id: 'toc', label: 'Contents', on: o.toc, icon: ChipIcon.toc, hint: 'A contents list first', set: (toc) => set({ toc }) },
                   multi && { id: 'break', label: 'Pages on new sheets', on: o.pageBreaks, icon: ChipIcon.sheet, set: (pageBreaks) => set({ pageBreaks }) },

@@ -35,7 +35,9 @@ export interface ExportOptions {
   runningTitle: boolean
   /** Short cells move to the next sheet whole instead of being split. */
   keepCells: boolean
-  /** A thin line between cells. */
+  /** How cells are told apart: a line between cells side by side, a box around each, or only space. */
+  cells: 'line' | 'box' | 'plain'
+  /** A thin line between cells on top of each other. */
   dividers: boolean
   /** Diagrams and pictures relative to the text, 1 = as in the app. */
   figureScale: number
@@ -59,6 +61,7 @@ export const DEFAULT_EXPORT: ExportOptions = {
   scale: 0.9,
   runningTitle: false,
   keepCells: true,
+  cells: 'line',
   dividers: false,
   figureScale: 1,
   files: 'combined',
@@ -73,6 +76,9 @@ export const PAPER_MM: Record<PaperSize, [number, number]> = {
   A3: [297, 420],
   A5: [148, 210],
 }
+
+/** Space between cells side by side, in app pixels. */
+export const GAP = 30
 
 const PX = 96 / 25.4
 

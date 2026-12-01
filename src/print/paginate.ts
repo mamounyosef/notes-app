@@ -5,6 +5,8 @@
  * carries on at the top of the next sheet.
  */
 
+import { GAP } from './options'
+
 const HEAD = /^H[1-6]$/
 const BLOCKS = 'p,div,ul,ol,li,blockquote,table,pre,h1,h2,h3,h4,h5,h6,figure,section,hr,details'
 const ATOMS = '.pf,.pf-error,.katex-display,.ex-math-block,.hasink,.phead,.pt,img,svg,hr'
@@ -170,9 +172,10 @@ function splitSide(el: HTMLElement, lim: number, force: boolean, full: number): 
   // Things side by side belong together while they reasonably can.
   if (!force && r.height <= full * 0.55) return null
   const kids = Array.from(el.children) as HTMLElement[]
-  const over = kids.filter((k) => rectOf(k).bottom > lim)
+  // (Columns are stretched to the tallest: what counts is where their content ends.)
+  const over = kids.filter((k) => deepBottom(k) > lim - under(k))
   const parts = new Map<HTMLElement, Split>()
-  for (const k of over) parts.set(k, deepBottom(k) > lim ? split(k, lim, force, full) : 'done')
+  for (const k of over) parts.set(k, split(k, lim, force, full))
   const blocked = over.filter((k) => parts.get(k) === null)
   if (blocked.length === kids.length || (blocked.length && blocked.length === over.length && !force && r.height <= full)) return null
   if (![...parts.values()].some((p) => p !== 'done')) return 'done'
@@ -194,7 +197,7 @@ function splitSide(el: HTMLElement, lim: number, force: boolean, full: number): 
       const sum = share.reduce((a, b) => a + b, 0)
       left.forEach((c, i) => {
         c.dataset.share = String(share[i] / sum)
-        c.style.width = `calc((100% - ${18 * (left.length - 1)}px) * ${(share[i] / sum).toFixed(4)})`
+        c.style.width = `calc((100% - ${GAP * (left.length - 1)}px) * ${(share[i] / sum).toFixed(4)})`
       })
       tail.replaceChildren(...left)
     }
@@ -477,7 +480,8 @@ export function fitWide(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>('.inked').forEach((c) => {
     if (c.dataset.ready) return
     c.dataset.ready = '1'
-    const room = c.parentElement!.clientWidth
+    const host = getComputedStyle(c.parentElement!)
+    const room = c.parentElement!.clientWidth - parseFloat(host.paddingLeft) - parseFloat(host.paddingRight)
     const need = settleInk(c)
     if (room > 20 && need > room) zoom.push([c, room / need])
   })

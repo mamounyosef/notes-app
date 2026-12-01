@@ -59,6 +59,35 @@ export function LayoutCards({ value, onChange }: { value: ExportOptions['layout'
   )
 }
 
+/** How cells side by side are told apart. */
+export function CellPick({ value, onChange }: { value: ExportOptions['cells']; onChange(v: ExportOptions['cells']): void }) {
+  const items = [
+    { v: 'line' as const, label: 'Divider', title: 'A line between cells side by side' },
+    { v: 'box' as const, label: 'Boxes', title: 'A box around every cell' },
+    { v: 'plain' as const, label: 'Space', title: 'Only space between cells' },
+  ]
+  return (
+    <div className="xc-cellpick">
+      {items.map((i) => (
+        <button key={i.v} className={value === i.v ? 'on' : ''} title={i.title} onClick={() => onChange(i.v)}>
+          <svg viewBox="0 0 44 24" aria-hidden>
+            {[2, 25].map((x) => (
+              <g key={x}>
+                {i.v === 'box' && <rect x={x - 0.5} y={1.5} width={18} height={21} rx={3} fill="none" stroke="currentColor" strokeWidth={1.4} opacity={0.85} />}
+                {line(x + 3, 6, 11, 0.9)}
+                {line(x + 3, 11, 12)}
+                {line(x + 3, 16, 8)}
+              </g>
+            ))}
+            {i.v === 'line' && <rect x={20.8} y={2} width={1.8} height={20} rx={0.9} fill="currentColor" />}
+          </svg>
+          <span>{i.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /* ---------------------------------------------------------------- presets */
 
 export const PRESETS: { id: string; label: string; title: string; scale: number; margin: number; figureScale: number }[] = [

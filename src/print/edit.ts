@@ -4,6 +4,7 @@
  * small bar for the rest. All of it changes the print arrangement only.
  */
 import type { PrintEngine } from './engine'
+import { GAP } from './options'
 import { moveBeside, moveToRow, nudge, rowsFor, setWidths, type CellPlan, type FigPlan, type PagePlan, type PlanRow } from './plan'
 
 export interface EditHooks {
@@ -359,7 +360,7 @@ export class PreviewEditor {
       // (What carried on from the sheet before may have taken other cells' room.)
       if (col && !col.classList.contains('cont')) {
         const c = col.getBoundingClientRect()
-        const edge = add('edge', c.right + (col.nextElementSibling ? 9 * (c.width / (col.offsetWidth || 1)) : 8) - 6, r.top, 12, Math.max(24, r.height))
+        const edge = add('edge', c.right + (col.nextElementSibling ? (GAP / 2) * (c.width / (col.offsetWidth || 1)) : 8) - 6, r.top, 12, Math.max(24, r.height))
         edge.title = col.nextElementSibling ? 'Drag to share the width with the next cell' : 'Drag to change the width (double click: full width)'
         edge.addEventListener('pointerdown', (ev) => this.dragEdge(ev, col, edge))
         edge.addEventListener('dblclick', () => {
@@ -663,7 +664,7 @@ export class PreviewEditor {
     // Hidden cells of the row keep their place; only the shown ones are sized here.
     const ids = cols.map((c) => c.querySelector<HTMLElement>('.pc')?.dataset.cell || '')
     const R = rowEl.getBoundingClientRect()
-    const gaps = (18 * (n - 1) * R.width) / (rowEl.offsetWidth || 1)
+    const gaps = (GAP * (n - 1) * R.width) / (rowEl.offsetWidth || 1)
     const room = Math.max(1, R.width - gaps)
     const w0 = cols.map((c) => c.getBoundingClientRect().width / room)
     const w = [...w0]
@@ -687,7 +688,7 @@ export class PreviewEditor {
         for (const s of SNAPS) if (s <= 1 - others + 0.001 && Math.abs(x - s) < 0.012) x = Math.min(s, 1 - others)
         w[i] = x
       }
-      cols.forEach((c, k) => (c.style.width = `calc((100% - ${18 * (n - 1)}px) * ${w[k].toFixed(4)})`))
+      cols.forEach((c, k) => (c.style.width = `calc((100% - ${GAP * (n - 1)}px) * ${w[k].toFixed(4)})`))
       tag.textContent = `${Math.round(w[i] * 100)}%`
       const c = col.getBoundingClientRect()
       edge.style.left = `${c.right + this.win.scrollX + 2}px`
@@ -696,7 +697,7 @@ export class PreviewEditor {
     this.follow(ev, apply, (ok) => {
       this.pinned = true
       if (!ok || w.every((x, k) => Math.abs(x - w0[k]) < 0.004)) {
-        cols.forEach((c, k) => (c.style.width = `calc((100% - ${18 * (n - 1)}px) * ${w0[k].toFixed(4)})`))
+        cols.forEach((c, k) => (c.style.width = `calc((100% - ${GAP * (n - 1)}px) * ${w0[k].toFixed(4)})`))
         return this.draw()
       }
       const next = full.cells.map((id, k) => {

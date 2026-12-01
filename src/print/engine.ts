@@ -6,7 +6,7 @@
 import { cellHtml, fileCss, sheetCss, widgetTheme } from './content'
 import { figureByUrl } from './figures'
 import { Flow, cutAt, type SheetParts } from './paginate'
-import { esc, fmtDate, paperPx, polylines, strokeBox, type ExportItem, type ExportOptions } from './options'
+import { GAP, esc, fmtDate, paperPx, polylines, strokeBox, type ExportItem, type ExportOptions } from './options'
 import { emptyPlan, rowsFor, shownRows, type PagePlan } from './plan'
 import type { Cell } from '../types'
 
@@ -52,8 +52,6 @@ const breathe = () =>
     }
     c.port2.postMessage(0)
   })
-
-const GAP = 18
 
 export class PrintEngine {
   frame: HTMLIFrameElement
@@ -334,7 +332,7 @@ ${extraCss}
     row.className = 'pr'
     row.dataset.page = it.page.id
     const n = ids.length
-    row.innerHTML = ids.map((id, i) => `<div class="pcol" data-share="${w[i].toFixed(4)}" style="width:calc((100% - ${GAP * (n - 1)}px) * ${w[i].toFixed(4)})">${htmls.get(id) || ''}</div>`).join('')
+    row.innerHTML = ids.map((id, i) => `<div class="pcol${this.options.cells === 'box' ? ' boxed' : ''}" data-share="${w[i].toFixed(4)}" style="width:calc((100% - ${GAP * (n - 1)}px) * ${w[i].toFixed(4)})">${htmls.get(id) || ''}</div>`).join('')
     this.applyPlan(row, plan)
     return row
   }
