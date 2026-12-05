@@ -1,7 +1,7 @@
 /**
  * Picking a whole table, like picking an equation: hovering a table shows a
  * small handle at its top left corner; a click on it, or on blank space in a
- * cell that has something in it, selects the table (for the assistant, copy,
+ * header row cell that has something in it, selects the table (for the assistant, copy,
  * delete). Words stay selectable, and a click anywhere else lets go of it.
  */
 import { Extension } from '@tiptap/core'
@@ -55,6 +55,10 @@ export const TablePick = Extension.create({
             if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.detail > 1) return false
             const cell = (event.target as HTMLElement).closest?.('td, th') as HTMLElement | null
             if (!cell || !view.dom.contains(cell)) return false
+            // Only the header row (the table's first row) picks the table; blank space in body rows just places the caret.
+            const row = cell.parentElement as HTMLTableRowElement | null
+            const tbl = cell.closest('table') as HTMLTableElement | null
+            if (!row || !tbl || tbl.rows[0] !== row) return false
             if (!cell.textContent?.trim() && !cell.querySelector('img, .math-inline, .math-block')) return false
             if (onContent(cell, event.clientX, event.clientY)) return false
             const table = cell.closest('table') as HTMLElement | null
@@ -70,7 +74,7 @@ export const TablePick = Extension.create({
           btn.type = 'button'
           btn.className = 'table-pick'
           btn.innerHTML = ICON
-          btn.title = 'Select the whole table (for the assistant, copy or delete). A click on blank space in a cell does the same.'
+          btn.title = 'Select the whole table (for the assistant, copy or delete). A click on blank space in the header row does the same.'
           btn.contentEditable = 'false'
           let table: HTMLElement | null = null
           let hideTimer = 0
